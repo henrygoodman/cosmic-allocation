@@ -1,0 +1,36 @@
+# Postgres plus both backends. The frontend (later) can point at either port.
+#   docker compose up --build
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: allocation
+      POSTGRES_PASSWORD: allocation
+      POSTGRES_DB: allocation
+    ports: ["5432:5432"]
+    volumes:
+      - ./db/migrations:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U allocation"]
+      interval: 2s
+      retries: 15
+
+  api-rust:
+    build: ./backends/rust
+    environment: &pg
+      STORE: postgres
+      PGHOST: db
+      PGPORT: "5432"
+      PGUSER: allocation
+      PGPASSWORD: allocation
+      PGDATABASE: allocation
+    ports: ["8081:8080"]
+    depends_on:
+      db: { condition: service_healthy }
+
+  api-java:
+    build: ./backends/java
+    environment: *pg
+    ports: ["8082:8080"]
+    depends_on:
+      db: { condition: service_healthy }

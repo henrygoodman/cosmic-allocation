@@ -1,0 +1,73 @@
+openapi: 3.0.3
+info:
+  title: Allocation API
+  version: 0.1.0
+  description: >
+    The HTTP contract both backends implement, so a frontend can talk to either one.
+    Domain from "Architecture Patterns with Python" (Cosmic Python): allocate order lines to stock batches.
+paths:
+  /health:
+    get:
+      responses:
+        "200":
+          description: Backend is up
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, example: ok }
+                  backend: { type: string, enum: [rust, java] }
+  /batches:
+    post:
+      summary: Add a batch of stock
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ref, sku, qty]
+              properties:
+                ref: { type: string, example: batch-001 }
+                sku: { type: string, example: SMALL-TABLE }
+                qty: { type: integer, minimum: 0, example: 20 }
+                eta: { type: string, format: date, nullable: true, description: null means in stock now }
+      responses:
+        "201": { description: Batch added }
+        "400": { $ref: "#/components/responses/Error" }
+  /allocate:
+    post:
+      summary: Allocate an order line to the best batch (in-stock first, then earliest ETA)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [orderid, sku, qty]
+              properties:
+                orderid: { type: string, example: order-123 }
+                sku: { type: string, example: SMALL-TABLE }
+                qty: { type: integer, minimum: 1, example: 2 }
+      responses:
+        "201":
+          description: Allocated
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  batchref: { type: string, example: batch-001 }
+        "400": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+components:
+  responses:
+    Error:
+      description: "400: invalid SKU, out of stock or bad input. 409: concurrent update, retry."
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              message: { type: string, example: Out of stock for sku SMALL-TABLE }

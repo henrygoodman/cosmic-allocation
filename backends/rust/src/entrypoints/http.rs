@@ -1,0 +1,161 @@
+//! HTTP entrypoint (axum). Translates JSON to service calls and errors to status codes; no
+//! business logic here. The contract is ../../api/openapi.yaml.
+
+use axum::extract::rejection::JsonRejection;
+use axum::extract::State;
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use chrono::NaiveDate;
+use serde::Deserialize;
+use serde_json::{json, Value};
+
+use crate::service::{self, ServiceError, StoreError, UnitOfWorkFactory};
+
+pub fn router<F: UnitOfWorkFactory>(uows: F) -> Router {
+    Router::new()
+        .route("/health", get(health))
+        .route("/batches", post(add_batch::<F>))
+        .route("/allocate", post(allocate::<F>))
+        .with_state(uows)
+}
+
+#[derive(Deserialize)]
+struct AddBatchRequest {
+    #[serde(rename = "ref")]
+    reference: String,
+    sku: String,
+    qty: u32,
+    eta: Option<NaiveDate>,
+}
+
+#[derive(Deserialize)]
+struct AllocateRequest {
+    orderid: String,
+    sku: String,
+    qty: u32,
+}
+
+pub struct ApiError(StatusCode, String);
+
+impl IntoResponse for ApiError {
+    fn into_response(self) -> Response {
+        (self.0, Json(json!({ "message": self.1 }))).into_response()
+    }
+}
+
+impl From<ServiceError> for ApiError {
+    fn from(e: ServiceError) -> Self {
+        let status = match &e {
+            ServiceError::InvalidSku(_) | ServiceError::OutOfStock(_) => StatusCode::BAD_REQUEST,
+            ServiceError::Store(StoreError::Conflict(_)) => StatusCode::CONFLICT,
+            ServiceError::Store(StoreError::Backend(_)) => StatusCode::INTERNAL_SERVER_ERROR,
+        };
+        ApiError(status, e.to_string())
+    }
+}
+
+impl From<JsonRejection> for ApiError {
+    fn from(e: JsonRejection) -> Self {
+        ApiError(StatusCode::BAD_REQUEST, e.body_text())
+    }
+}
+
+async fn health() -> Json<Value> {
+    Json(json!({ "status": "ok", "backend": "rust" }))
+}
+
+async fn add_batch<F: UnitOfWorkFactory>(
+    State(uows): State<F>,
+    body: Result<Json<AddBatchRequest>, JsonRejection>,
+) -> Result<StatusCode, ApiError> {
+    let Json(req) = body?;
+    service::add_batch(&uows, &req.reference, &req.sku, req.qty, req.eta).await?;
+    Ok(StatusCode::CREATED)
+}
+
+async fn allocate<F: UnitOfWorkFactory>(
+    State(uows): State<F>,
+    body: Result<Json<AllocateRequest>, JsonRejection>,
+) -> Result<(StatusCode, Json<Value>), ApiError> {
+    let Json(req) = body?;
+    if req.qty == 0 {
+        return Err(ApiError(
+            StatusCode::BAD_REQUEST,
+            "qty must be at least 1".into(),
+        ));
+    }
+    let batchref = service::allocate(&uows, &req.orderid, &req.sku, req.qty).await?;
+    Ok((StatusCode::CREATED, Json(json!({ "batchref": batchref }))))
+}
+
+#[cfg(test)]
+mod tests {
+    use axum::body::Body;
+    use axum::http::Request;
+    use http_body_util::BodyExt;
+    use tower::ServiceExt;
+
+    use super::*;
+    use crate::adapters::memory::InMemoryStore;
+
+    async fn post(app: &Router, uri: &str, body: Value) -> (StatusCode, Value) {
+        let req = Request::post(uri)
+            .header("content-type", "application/json")
+            .body(Body::from(body.to_string()));
+        let res = app.clone().oneshot(req.unwrap()).await.unwrap();
+        let status = res.status();
+        let bytes = res.into_body().collect().await.unwrap().to_bytes();
+        (
+            status,
+            serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+        )
+    }
+
+    #[tokio::test]
+    async fn happy_path_and_errors() {
+        let app = router(InMemoryStore::default());
+        let (s, _) = post(
+            &app,
+            "/batches",
+            json!({"ref": "b1", "sku": "LAMP", "qty": 5, "eta": null}),
+        )
+        .await;
+        assert_eq!(s, StatusCode::CREATED);
+        let (s, body) = post(
+            &app,
+            "/allocate",
+            json!({"orderid": "o1", "sku": "LAMP", "qty": 3}),
+        )
+        .await;
+        assert_eq!((s, body), (StatusCode::CREATED, json!({"batchref": "b1"})));
+        let (s, body) = post(
+            &app,
+            "/allocate",
+            json!({"orderid": "o2", "sku": "LAMP", "qty": 3}),
+        )
+        .await;
+        assert_eq!(
+            (s, body["message"].as_str()),
+            (StatusCode::BAD_REQUEST, Some("Out of stock for sku LAMP"))
+        );
+        let (s, body) = post(
+            &app,
+            "/allocate",
+            json!({"orderid": "o3", "sku": "NOPE", "qty": 1}),
+        )
+        .await;
+        assert_eq!(
+            (s, body["message"].as_str()),
+            (StatusCode::BAD_REQUEST, Some("Invalid sku NOPE"))
+        );
+        let (s, _) = post(
+            &app,
+            "/allocate",
+            json!({"orderid": "o4", "sku": "LAMP", "qty": -1}),
+        )
+        .await;
+        assert_eq!(s, StatusCode::BAD_REQUEST);
+    }
+}
