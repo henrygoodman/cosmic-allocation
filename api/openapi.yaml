@@ -17,7 +17,7 @@ paths:
                 type: object
                 properties:
                   status: { type: string, example: ok }
-                  backend: { type: string, enum: [rust, java] }
+                  backend: { type: string, enum: [rust, java, go] }
   /batches:
     post:
       summary: Add a batch of stock

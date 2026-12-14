@@ -1,12 +1,12 @@
 # cosmic-allocation
 
 The allocation service from [*Architecture Patterns with Python*](https://www.cosmicpython.com/)
-("Cosmic Python", Percival & Gregory), ported to **Rust** and **Java**, behind one shared HTTP
-contract and one Postgres schema.
+("Cosmic Python", Percival & Gregory), ported to **Rust**, **Java** and **Go**, behind one shared
+HTTP contract and one Postgres schema.
 
 The point is to learn how each ecosystem expresses the same design (domain model, repository,
 unit of work, service layer, dependency injection, ports and adapters) without leaning on an ORM,
-and to compare the two side by side.
+and to compare them side by side.
 
 ## The domain
 
@@ -18,12 +18,13 @@ change together, guarded by a version number for optimistic concurrency.
 ## Layout
 
 ```
-api/openapi.yaml        HTTP contract both backends implement
-db/migrations/          plain-SQL schema, shared by both backends
+api/openapi.yaml        HTTP contract every backend implements
+db/migrations/          plain-SQL schema, shared by every backend
 backends/rust/          axum + sqlx (driver only, hand-written SQL)
 backends/java/          Spring Boot 4 (web only) + plain JDBC, Java 21
-frontend/               placeholder: a UI that can point at either backend
-docker-compose.yml      Postgres + both backends
+backends/go/            net/http + pgx (driver only, hand-written SQL)
+frontend/               placeholder: a UI that can point at any backend
+docker-compose.yml      Postgres + all three backends
 ```
 
 Each backend has the same four layers, and dependencies only point inwards:
@@ -32,21 +33,21 @@ Each backend has the same four layers, and dependencies only point inwards:
 entrypoints (HTTP)  ──▶  service layer (use cases + ports)  ──▶  domain model
                                ▲
 adapters (Postgres, in-memory) ┘  implement the ports
-composition root (main.rs / AppConfig.java) picks the adapters
+composition root (main.rs / AppConfig.java / main.go) picks the adapters
 ```
 
-| Concept | Rust | Java |
-|---|---|---|
-| Domain model | plain structs, `Result` errors | plain classes, records, unchecked exceptions |
-| Repository / UoW ports | traits with associated types | interfaces |
-| Dependency injection | generics, wired by hand in `main.rs` | constructor injection, wired in a Spring `@Configuration` |
-| Transaction boundary | `UnitOfWork` owns an `sqlx::Transaction`; drop = rollback | `UnitOfWork` owns a JDBC `Connection`; try-with-resources = rollback |
-| Fakes for tests | `InMemoryStore` adapter | `InMemoryStore` adapter |
+| Concept | Rust | Java | Go |
+|---|---|---|---|
+| Domain model | plain structs, `Result` errors | plain classes, records, unchecked exceptions | plain structs, typed `error` values |
+| Repository / UoW ports | traits with associated types | interfaces | small interfaces, satisfied implicitly |
+| Dependency injection | generics, wired by hand in `main.rs` | constructor injection, wired in a Spring `@Configuration` | constructor functions, wired by hand in `main.go` |
+| Transaction boundary | `UnitOfWork` owns an `sqlx::Transaction`; drop = rollback | `UnitOfWork` owns a JDBC `Connection`; try-with-resources = rollback | `UnitOfWork` owns a `pgx.Tx`; `defer Rollback` |
+| Fakes for tests | `InMemoryStore` adapter | `InMemoryStore` adapter | `memory.Store` adapter |
 
 ## Run it
 
 ```bash
-docker compose up --build              # Postgres :5432, Rust :8081, Java :8082
+docker compose up --build              # Postgres :5432, Rust :8081, Java :8082, Go :8083
 
 curl -X POST localhost:8081/batches  -H 'content-type: application/json' \
      -d '{"ref":"b1","sku":"SMALL-TABLE","qty":20,"eta":null}'
@@ -59,12 +60,13 @@ Without Docker, each backend runs on its own with an in-memory store (`STORE=mem
 ```bash
 cd backends/rust && cargo run          # Rust toolchain is pinned in rust-toolchain.toml
 cd backends/java && ./mvnw spring-boot:run
+cd backends/go   && go run ./cmd/allocation
 ```
 
-Both read the same variables: `STORE` (`memory` or `postgres`), the libpq `PG*` variables
+All three read the same variables: `STORE` (`memory` or `postgres`), the libpq `PG*` variables
 (`PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD`, `PGDATABASE`) and `PORT`.
 
-Tests: `cargo test` and `./mvnw test`. Both test the domain directly, the service layer against
+Tests: `cargo test`, `./mvnw test` and `go test ./...`. Each tests the domain directly, the service layer against
 the in-memory adapter, and the HTTP layer end to end.
 
 ## Roadmap (following the book)
