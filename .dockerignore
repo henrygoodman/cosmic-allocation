@@ -1,0 +1,4 @@
+# All backend images build from the repo root. Keep build output and git history out of the context.
+**/target/
+**/node_modules/
+.git/

@@ -1,5 +1,6 @@
 // Package httpapi is the HTTP entrypoint (net/http): JSON to service calls, errors to status
-// codes, no business logic. The contract is ../../api/openapi.yaml.
+// codes, no business logic. The contract is ../../api/openapi.yaml, served at /openapi.yaml with
+// Swagger UI at /docs (see docs.go).
 package httpapi
 
 import (
@@ -14,6 +15,7 @@ import (
 
 func NewHandler(svc *service.Service) http.Handler {
 	mux := http.NewServeMux()
+	registerDocs(mux)
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok", "backend": "go"})
 	})

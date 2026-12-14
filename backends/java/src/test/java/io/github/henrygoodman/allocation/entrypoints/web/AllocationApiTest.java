@@ -26,6 +26,24 @@ class AllocationApiTest {
         return http.send(req, HttpResponse.BodyHandlers.ofString());
     }
 
+    private HttpResponse<String> get(String path) throws Exception {
+        HttpRequest req = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path)).GET().build();
+        return http.send(req, HttpResponse.BodyHandlers.ofString());
+    }
+
+    @Test
+    void servesSpecAndDocs() throws Exception {
+        HttpResponse<String> spec = get("/openapi.yaml");
+        assertThat(spec.statusCode()).isEqualTo(200);
+        assertThat(spec.headers().firstValue("Content-Type")).hasValueSatisfying(ct -> assertThat(ct).startsWith("application/yaml"));
+        assertThat(spec.body()).contains("title: Allocation API");
+
+        HttpResponse<String> docs = get("/docs");
+        assertThat(docs.statusCode()).isEqualTo(200);
+        assertThat(docs.headers().firstValue("Content-Type")).hasValueSatisfying(ct -> assertThat(ct).startsWith("text/html"));
+        assertThat(docs.body()).contains("swagger-ui");
+    }
+
     @Test
     void happyPathAndErrors() throws Exception {
         assertThat(post("/batches", "{\"ref\":\"b1\",\"sku\":\"LAMP\",\"qty\":5,\"eta\":null}").statusCode())

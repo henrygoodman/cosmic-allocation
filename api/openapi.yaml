@@ -18,6 +18,22 @@ paths:
                 properties:
                   status: { type: string, example: ok }
                   backend: { type: string, enum: [rust, java, go] }
+  /openapi.yaml:
+    get:
+      summary: This document
+      responses:
+        "200":
+          description: The OpenAPI contract, as YAML
+          content:
+            application/yaml: {}
+  /docs:
+    get:
+      summary: Interactive API docs (Swagger UI) for this document
+      responses:
+        "200":
+          description: HTML page
+          content:
+            text/html: {}
   /batches:
     post:
       summary: Add a batch of stock

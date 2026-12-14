@@ -1,10 +1,11 @@
 //! HTTP entrypoint (axum). Translates JSON to service calls and errors to status codes; no
-//! business logic here. The contract is ../../api/openapi.yaml.
+//! business logic here. The contract is ../../api/openapi.yaml, compiled into the binary and served
+//! at /openapi.yaml, with Swagger UI at /docs.
 
 use axum::extract::rejection::JsonRejection;
 use axum::extract::State;
-use axum::http::StatusCode;
-use axum::response::{IntoResponse, Response};
+use axum::http::{header, StatusCode};
+use axum::response::{Html, IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use chrono::NaiveDate;
@@ -16,10 +17,31 @@ use crate::service::{self, ServiceError, StoreError, UnitOfWorkFactory};
 pub fn router<F: UnitOfWorkFactory>(uows: F) -> Router {
     Router::new()
         .route("/health", get(health))
+        .route("/openapi.yaml", get(openapi_spec))
+        .route("/docs", get(docs))
         .route("/batches", post(add_batch::<F>))
         .route("/allocate", post(allocate::<F>))
         .with_state(uows)
 }
+
+/// The shared contract, embedded at compile time (path is relative to this file).
+const OPENAPI_SPEC: &str = include_str!("../../../../api/openapi.yaml");
+
+/// Swagger UI from a CDN, pointed at the embedded spec.
+const DOCS_HTML: &str = r##"<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Allocation API (rust)</title>
+  <link rel="stylesheet" href="https://unpkg.com/swagger-ui-dist@5/swagger-ui.css">
+</head>
+<body>
+  <div id="swagger-ui"></div>
+  <script src="https://unpkg.com/swagger-ui-dist@5/swagger-ui-bundle.js" crossorigin></script>
+  <script>SwaggerUIBundle({ url: "/openapi.yaml", dom_id: "#swagger-ui" });</script>
+</body>
+</html>
+"##;
 
 #[derive(Deserialize)]
 struct AddBatchRequest {
@@ -64,6 +86,14 @@ impl From<JsonRejection> for ApiError {
 
 async fn health() -> Json<Value> {
     Json(json!({ "status": "ok", "backend": "rust" }))
+}
+
+async fn openapi_spec() -> impl IntoResponse {
+    ([(header::CONTENT_TYPE, "application/yaml")], OPENAPI_SPEC)
+}
+
+async fn docs() -> Html<&'static str> {
+    Html(DOCS_HTML)
 }
 
 async fn add_batch<F: UnitOfWorkFactory>(
@@ -111,6 +141,22 @@ mod tests {
             status,
             serde_json::from_slice(&bytes).unwrap_or(Value::Null),
         )
+    }
+
+    #[tokio::test]
+    async fn serves_spec_and_docs() {
+        let app = router(InMemoryStore::default());
+        for (uri, content_type, needle) in [
+            ("/openapi.yaml", "application/yaml", "title: Allocation API"),
+            ("/docs", "text/html; charset=utf-8", "swagger-ui"),
+        ] {
+            let req = Request::get(uri).body(Body::empty()).unwrap();
+            let res = app.clone().oneshot(req).await.unwrap();
+            assert_eq!(res.status(), StatusCode::OK, "{uri}");
+            assert_eq!(res.headers()[header::CONTENT_TYPE], content_type, "{uri}");
+            let bytes = res.into_body().collect().await.unwrap().to_bytes();
+            assert!(String::from_utf8_lossy(&bytes).contains(needle), "{uri}");
+        }
     }
 
     #[tokio::test]

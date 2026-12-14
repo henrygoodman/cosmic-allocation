@@ -18,7 +18,7 @@ change together, guarded by a version number for optimistic concurrency.
 ## Layout
 
 ```
-api/openapi.yaml        HTTP contract every backend implements
+api/openapi.yaml        HTTP contract every backend implements (and serves, with Swagger UI)
 db/migrations/          plain-SQL schema, shared by every backend
 backends/rust/          axum + sqlx (driver only, hand-written SQL)
 backends/java/          Spring Boot 4 (web only) + plain JDBC, Java 21
@@ -62,6 +62,11 @@ cd backends/rust && cargo run          # Rust toolchain is pinned in rust-toolch
 cd backends/java && ./mvnw spring-boot:run
 cd backends/go   && go run ./cmd/allocation
 ```
+
+Each backend serves the shared contract at `/openapi.yaml` and interactive Swagger UI docs at
+`/docs` (e.g. <http://localhost:8081/docs>), so "Try it out" calls that backend. The spec is built
+into each binary: Rust via `include_str!`, Java by copying it onto the classpath in `pom.xml`, Go
+through `api/` being a tiny Go module (`go:embed` cannot reach outside a module).
 
 All three read the same variables: `STORE` (`memory` or `postgres`), the libpq `PG*` variables
 (`PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD`, `PGDATABASE`) and `PORT`.
