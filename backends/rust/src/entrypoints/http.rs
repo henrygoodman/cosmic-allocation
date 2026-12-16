@@ -12,16 +12,20 @@ use chrono::NaiveDate;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
+use crate::service::views::{AllocationView, BatchView, ProductView, Views};
 use crate::service::{self, ServiceError, StoreError, UnitOfWorkFactory};
 
-pub fn router<F: UnitOfWorkFactory>(uows: F) -> Router {
+/// The store is both the write side (units of work) and the read side (views).
+pub fn router<S: UnitOfWorkFactory + Views>(store: S) -> Router {
     Router::new()
         .route("/health", get(health))
         .route("/openapi.yaml", get(openapi_spec))
         .route("/docs", get(docs))
-        .route("/batches", post(add_batch::<F>))
-        .route("/allocate", post(allocate::<F>))
-        .with_state(uows)
+        .route("/products", get(list_products::<S>))
+        .route("/batches", get(list_batches::<S>).post(add_batch::<S>))
+        .route("/allocate", post(allocate::<S>))
+        .route("/allocations", get(list_allocations::<S>))
+        .with_state(store)
 }
 
 /// The shared contract, embedded at compile time (path is relative to this file).
@@ -96,6 +100,22 @@ async fn docs() -> Html<&'static str> {
     Html(DOCS_HTML)
 }
 
+async fn list_products<V: Views>(
+    State(views): State<V>,
+) -> Result<Json<Vec<ProductView>>, ApiError> {
+    Ok(Json(views.products().await.map_err(ServiceError::from)?))
+}
+
+async fn list_batches<V: Views>(State(views): State<V>) -> Result<Json<Vec<BatchView>>, ApiError> {
+    Ok(Json(views.batches().await.map_err(ServiceError::from)?))
+}
+
+async fn list_allocations<V: Views>(
+    State(views): State<V>,
+) -> Result<Json<Vec<AllocationView>>, ApiError> {
+    Ok(Json(views.allocations().await.map_err(ServiceError::from)?))
+}
+
 async fn add_batch<F: UnitOfWorkFactory>(
     State(uows): State<F>,
     body: Result<Json<AddBatchRequest>, JsonRejection>,
@@ -157,6 +177,50 @@ mod tests {
             let bytes = res.into_body().collect().await.unwrap().to_bytes();
             assert!(String::from_utf8_lossy(&bytes).contains(needle), "{uri}");
         }
+    }
+
+    #[tokio::test]
+    async fn views_show_stock_and_allocations() {
+        let app = router(InMemoryStore::default());
+        let get = |uri: &'static str| {
+            let app = app.clone();
+            async move {
+                let req = Request::get(uri).body(Body::empty()).unwrap();
+                let res = app.oneshot(req).await.unwrap();
+                assert_eq!(res.status(), StatusCode::OK, "{uri}");
+                let bytes = res.into_body().collect().await.unwrap().to_bytes();
+                serde_json::from_slice::<Value>(&bytes).unwrap()
+            }
+        };
+        assert_eq!(get("/products").await, json!([]));
+        for batch in [
+            json!({"ref": "late", "sku": "LAMP", "qty": 10, "eta": "2030-01-15"}),
+            json!({"ref": "now", "sku": "LAMP", "qty": 5, "eta": null}),
+        ] {
+            post(&app, "/batches", batch).await;
+        }
+        post(
+            &app,
+            "/allocate",
+            json!({"orderid": "o1", "sku": "LAMP", "qty": 3}),
+        )
+        .await;
+
+        assert_eq!(
+            get("/products").await,
+            json!([{"sku": "LAMP", "instock": 2, "incoming": 10}])
+        );
+        assert_eq!(
+            get("/batches").await,
+            json!([
+                {"ref": "now", "sku": "LAMP", "qty": 5, "available": 2, "eta": null},
+                {"ref": "late", "sku": "LAMP", "qty": 10, "available": 10, "eta": "2030-01-15"},
+            ])
+        );
+        assert_eq!(
+            get("/allocations").await,
+            json!([{"orderid": "o1", "sku": "LAMP", "qty": 3, "batchref": "now"}])
+        );
     }
 
     #[tokio::test]

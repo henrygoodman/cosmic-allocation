@@ -9,6 +9,7 @@ use sqlx::{Postgres, Transaction};
 
 use super::Tracked;
 use crate::domain::{Batch, OrderLine, Product};
+use crate::service::views::{AllocationView, BatchView, ProductView, Views};
 use crate::service::{ProductRepository, StoreError, UnitOfWork, UnitOfWorkFactory};
 
 impl From<sqlx::Error> for StoreError {
@@ -198,5 +199,71 @@ impl UnitOfWork for PgUnitOfWork {
         }
         tx.commit().await?;
         Ok(())
+    }
+}
+
+/// Read side: one SELECT per view, straight from the pool. No transaction, no aggregates.
+impl Views for PgStore {
+    async fn products(&self) -> Result<Vec<ProductView>, StoreError> {
+        let rows: Vec<(String, i64, i64)> = sqlx::query_as(
+            "SELECT p.sku, \
+                    COALESCE(SUM(b.available) FILTER (WHERE b.eta IS NULL), 0)::bigint, \
+                    COALESCE(SUM(b.available) FILTER (WHERE b.eta IS NOT NULL), 0)::bigint \
+             FROM products p \
+             LEFT JOIN (SELECT b.sku, b.eta, b.purchased_quantity - COALESCE(SUM(a.qty), 0) AS available \
+                        FROM batches b LEFT JOIN allocations a ON a.batch_id = b.id \
+                        GROUP BY b.id) b ON b.sku = p.sku \
+             GROUP BY p.sku ORDER BY p.sku",
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|(sku, instock, incoming)| ProductView {
+                sku,
+                instock,
+                incoming,
+            })
+            .collect())
+    }
+
+    async fn batches(&self) -> Result<Vec<BatchView>, StoreError> {
+        let rows: Vec<(String, String, i64, i64, Option<NaiveDate>)> = sqlx::query_as(
+            "SELECT b.reference, b.sku, b.purchased_quantity::bigint, \
+                    (b.purchased_quantity - COALESCE(SUM(a.qty), 0))::bigint, b.eta \
+             FROM batches b LEFT JOIN allocations a ON a.batch_id = b.id \
+             GROUP BY b.id ORDER BY b.sku, b.eta NULLS FIRST, b.id",
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|(reference, sku, qty, available, eta)| BatchView {
+                reference,
+                sku,
+                qty,
+                available,
+                eta,
+            })
+            .collect())
+    }
+
+    async fn allocations(&self) -> Result<Vec<AllocationView>, StoreError> {
+        let rows: Vec<(String, String, i64, String)> = sqlx::query_as(
+            "SELECT a.orderid, a.sku, a.qty::bigint, b.reference \
+             FROM allocations a JOIN batches b ON b.id = a.batch_id \
+             ORDER BY a.orderid, a.sku, b.id",
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|(orderid, sku, qty, batchref)| AllocationView {
+                orderid,
+                sku,
+                qty,
+                batchref,
+            })
+            .collect())
     }
 }

@@ -6,7 +6,8 @@ Standard library `net/http` (method-aware routing from Go 1.22), pgx as a plain 
 ```
 internal/domain/                Product (aggregate), Batch, OrderLine, OutOfStockError
 internal/service/               use cases (Service.AddBatch, Service.Allocate) and ports.go
-                                (ProductRepository, UnitOfWork, UnitOfWorkFactory, ConflictError)
+                                (ProductRepository, UnitOfWork, UnitOfWorkFactory, ConflictError);
+                                views.go is the read side (plain SQL, no unit of work)
 internal/adapters/memory/       in-process store (the book's fakes)
 internal/adapters/postgres/     pgx transaction per unit of work, hand-written SQL
 internal/entrypoints/httpapi/   net/http handlers, JSON <-> service, errors -> status codes

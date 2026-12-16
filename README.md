@@ -8,6 +8,8 @@ The point is to learn how each ecosystem expresses the same design (domain model
 unit of work, service layer, dependency injection, ports and adapters) without leaning on an ORM,
 and to compare them side by side.
 
+![The frontend: pick a backend and a product, place an order, and watch the API calls](docs/frontend.png)
+
 ## The domain
 
 A shop sells products (SKUs). Stock arrives in **batches**, some already in the warehouse and some
@@ -23,8 +25,8 @@ db/migrations/          plain-SQL schema, shared by every backend
 backends/rust/          axum + sqlx (driver only, hand-written SQL)
 backends/java/          Spring Boot 4 (web only) + plain JDBC, Java 21
 backends/go/            net/http + pgx (driver only, hand-written SQL)
-frontend/               placeholder: a UI that can point at any backend
-docker-compose.yml      Postgres + all three backends
+frontend/               one static HTML page behind nginx; switches between the backends
+docker-compose.yml      Postgres + all three backends + frontend
 ```
 
 Each backend has the same four layers, and dependencies only point inwards:
@@ -41,13 +43,14 @@ composition root (main.rs / AppConfig.java / main.go) picks the adapters
 | Domain model | plain structs, `Result` errors | plain classes, records, unchecked exceptions | plain structs, typed `error` values |
 | Repository / UoW ports | traits with associated types | interfaces | small interfaces, satisfied implicitly |
 | Dependency injection | generics, wired by hand in `main.rs` | constructor injection, wired in a Spring `@Configuration` | constructor functions, wired by hand in `main.go` |
+| Read side (CQRS) | `Views` trait, plain SQL on the pool | `Views` interface, plain SQL over JDBC | `Views` interface, plain SQL on the pool |
 | Transaction boundary | `UnitOfWork` owns an `sqlx::Transaction`; drop = rollback | `UnitOfWork` owns a JDBC `Connection`; try-with-resources = rollback | `UnitOfWork` owns a `pgx.Tx`; `defer Rollback` |
 | Fakes for tests | `InMemoryStore` adapter | `InMemoryStore` adapter | `memory.Store` adapter |
 
 ## Run it
 
 ```bash
-docker compose up --build              # Postgres :5432, Rust :8081, Java :8082, Go :8083
+docker compose up --build              # UI :8080, Postgres :5432, Rust :8081, Java :8082, Go :8083
 
 curl -X POST localhost:8081/batches  -H 'content-type: application/json' \
      -d '{"ref":"b1","sku":"SMALL-TABLE","qty":20,"eta":null}'
@@ -68,6 +71,10 @@ Each backend serves the shared contract at `/openapi.yaml` and interactive Swagg
 into each binary: Rust via `include_str!`, Java by copying it onto the classpath in `pom.xml`, Go
 through `api/` being a tiny Go module (`go:embed` cannot reach outside a module).
 
+Writes (`POST /batches`, `POST /allocate`) go through the unit of work and the domain model. Reads
+(`GET /products`, `GET /batches`, `GET /allocations`) skip both: each is one SQL query returning rows
+shaped for the API.
+
 All three read the same variables: `STORE` (`memory` or `postgres`), the libpq `PG*` variables
 (`PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD`, `PGDATABASE`) and `PORT`.
 
@@ -82,8 +89,8 @@ the in-memory adapter, and the HTTP layer end to end.
 - [ ] Retry on concurrency conflicts
 - [ ] Ch. 8–9: domain events and a message bus
 - [ ] Ch. 10–11: commands, and events published externally (e.g. Redis or Kafka)
-- [ ] Ch. 12: CQRS read model
+- [x] Ch. 12: CQRS views (plain SQL reads: `GET /products`, `/batches`, `/allocations`)
 - [ ] Ch. 13: a bootstrap script / DI container comparison
 - [ ] Integration tests against real Postgres (Testcontainers on both sides)
-- [ ] Frontend that can switch between the two backends
+- [x] Frontend that can switch between the backends
 - [ ] Maybe: a Kotlin backend for comparison with Java

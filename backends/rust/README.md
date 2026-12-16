@@ -4,7 +4,8 @@ axum for HTTP, sqlx as a plain Postgres driver (runtime queries, no macros, no O
 
 ```
 src/domain/          Product (aggregate), Batch, OrderLine, OutOfStock
-src/service/         use cases (add_batch, allocate) and ports.rs (ProductRepository, UnitOfWork, UnitOfWorkFactory)
+src/service/         use cases (add_batch, allocate) and ports.rs (ProductRepository, UnitOfWork, UnitOfWorkFactory);
+                     views.rs is the read side (plain SQL, no unit of work)
 src/adapters/        memory.rs (fake/in-process) and postgres.rs (hand-written SQL)
 src/entrypoints/     http.rs (axum router, JSON <-> service, errors -> status codes)
 src/main.rs          composition root: STORE=memory|postgres picks the adapter

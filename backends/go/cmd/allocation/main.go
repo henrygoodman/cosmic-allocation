@@ -20,24 +20,28 @@ import (
 
 func main() {
 	store := getenv("STORE", "memory")
-	var uows service.UnitOfWorkFactory
+	// Each adapter is both the write side (units of work) and the read side (views).
+	var adapter interface {
+		service.UnitOfWorkFactory
+		service.Views
+	}
 	switch store {
 	case "memory":
-		uows = memory.NewStore()
+		adapter = memory.NewStore()
 	case "postgres":
 		pg, err := postgres.Connect(context.Background())
 		if err != nil {
 			log.Fatalf("could not connect to Postgres: %v", err)
 		}
 		defer pg.Close()
-		uows = pg
+		adapter = pg
 	default:
 		log.Fatalf("unknown STORE %q; use memory or postgres", store)
 	}
 
 	port := getenv("PORT", "8080")
 	log.Printf("allocation (go, %s store) listening on :%s", store, port)
-	log.Fatal(http.ListenAndServe(":"+port, httpapi.NewHandler(service.New(uows))))
+	log.Fatal(http.ListenAndServe(":"+port, httpapi.NewHandler(service.New(adapter), adapter)))
 }
 
 func getenv(key, fallback string) string {

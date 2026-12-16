@@ -4,6 +4,7 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -13,12 +14,16 @@ import (
 	"github.com/henrygoodman/cosmic-allocation/backends/go/internal/service"
 )
 
-func NewHandler(svc *service.Service) http.Handler {
+// NewHandler takes the write side (svc) and the read side (views).
+func NewHandler(svc *service.Service, views service.Views) http.Handler {
 	mux := http.NewServeMux()
 	registerDocs(mux)
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok", "backend": "go"})
 	})
+	mux.HandleFunc("GET /products", list(views.Products))
+	mux.HandleFunc("GET /batches", list(views.Batches))
+	mux.HandleFunc("GET /allocations", list(views.Allocations))
 	mux.HandleFunc("POST /batches", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			Ref string  `json:"ref"`
@@ -77,6 +82,18 @@ func NewHandler(svc *service.Service) http.Handler {
 		writeJSON(w, http.StatusCreated, map[string]string{"batchref": ref})
 	})
 	return mux
+}
+
+// list serves a view as a JSON array.
+func list[T any](view func(context.Context) ([]T, error)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		rows, err := view(r.Context())
+		if err != nil {
+			writeServiceError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, rows)
+	}
 }
 
 func decode(w http.ResponseWriter, r *http.Request, dst any) bool {

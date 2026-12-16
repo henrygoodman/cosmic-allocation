@@ -12,7 +12,8 @@ import (
 )
 
 func TestServesSpecAndDocs(t *testing.T) {
-	h := httpapi.NewHandler(service.New(memory.NewStore()))
+	store := memory.NewStore()
+	h := httpapi.NewHandler(service.New(store), store)
 	for _, tc := range []struct{ path, contentType, needle string }{
 		{"/openapi.yaml", "application/yaml", "title: Allocation API"},
 		{"/docs", "text/html; charset=utf-8", "swagger-ui"},

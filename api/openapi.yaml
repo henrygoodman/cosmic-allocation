@@ -3,7 +3,7 @@ info:
   title: Allocation API
   version: 0.1.0
   description: >
-    The HTTP contract both backends implement, so a frontend can talk to either one.
+    The HTTP contract every backend implements, so a frontend can talk to any of them.
     Domain from "Architecture Patterns with Python" (Cosmic Python): allocate order lines to stock batches.
 paths:
   /health:
@@ -34,7 +34,42 @@ paths:
           description: HTML page
           content:
             text/html: {}
+  /products:
+    get:
+      summary: The catalogue, with stock left per product
+      responses:
+        "200":
+          description: Products ordered by SKU
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  required: [sku, instock, incoming]
+                  properties:
+                    sku: { type: string, example: SMALL-TABLE }
+                    instock: { type: integer, description: Unallocated units in the warehouse, example: 18 }
+                    incoming: { type: integer, description: Unallocated units in batches with an ETA, example: 20 }
   /batches:
+    get:
+      summary: Every batch, in the order allocation prefers them (in-stock first, then earliest ETA)
+      responses:
+        "200":
+          description: Batches grouped by SKU
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  required: [ref, sku, qty, available, eta]
+                  properties:
+                    ref: { type: string, example: batch-001 }
+                    sku: { type: string, example: SMALL-TABLE }
+                    qty: { type: integer, description: Units purchased, example: 20 }
+                    available: { type: integer, description: Units not yet allocated, example: 18 }
+                    eta: { type: string, format: date, nullable: true, description: null means in stock now }
     post:
       summary: Add a batch of stock
       requestBody:
@@ -77,6 +112,24 @@ paths:
                   batchref: { type: string, example: batch-001 }
         "400": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
+  /allocations:
+    get:
+      summary: Every allocated order line and the batch it was allocated to
+      responses:
+        "200":
+          description: Allocations ordered by order ID
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  required: [orderid, sku, qty, batchref]
+                  properties:
+                    orderid: { type: string, example: order-123 }
+                    sku: { type: string, example: SMALL-TABLE }
+                    qty: { type: integer, example: 2 }
+                    batchref: { type: string, example: batch-001 }
 components:
   responses:
     Error:

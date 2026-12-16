@@ -1,21 +1,71 @@
 package io.github.henrygoodman.allocation.adapters.memory;
 
+import io.github.henrygoodman.allocation.domain.Batch;
 import io.github.henrygoodman.allocation.domain.Product;
 import io.github.henrygoodman.allocation.service.ConcurrencyConflict;
 import io.github.henrygoodman.allocation.service.ProductRepository;
 import io.github.henrygoodman.allocation.service.UnitOfWork;
 import io.github.henrygoodman.allocation.service.UnitOfWorkFactory;
+import io.github.henrygoodman.allocation.service.Views;
+import java.util.Comparator;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.stream.Stream;
 
 /** In-memory adapter: the book's fakes, used by the unit tests and runnable with STORE=memory. */
-public final class InMemoryStore implements UnitOfWorkFactory {
+public final class InMemoryStore implements UnitOfWorkFactory, Views {
     private final Map<String, Product> products = new HashMap<>();
 
     @Override
     public UnitOfWork begin() {
         return new InMemoryUnitOfWork();
+    }
+
+    // Views: same results as the SQL in JdbcViews, computed from the stored aggregates.
+
+    @Override
+    public List<ProductView> products() {
+        synchronized (products) {
+            return products.values().stream()
+                    .map(p -> new ProductView(p.sku(), available(p, false), available(p, true)))
+                    .sorted(Comparator.comparing(ProductView::sku))
+                    .toList();
+        }
+    }
+
+    @Override
+    public List<BatchView> batches() {
+        synchronized (products) {
+            return storedBatches()
+                    .map(b -> new BatchView(b.reference(), b.sku(), b.purchasedQuantity(), b.availableQuantity(), b.eta()))
+                    .sorted(Comparator.comparing(BatchView::sku)
+                            .thenComparing(BatchView::eta, Comparator.nullsFirst(Comparator.naturalOrder())))
+                    .toList();
+        }
+    }
+
+    @Override
+    public List<AllocationView> allocations() {
+        synchronized (products) {
+            return storedBatches()
+                    .flatMap(b -> b.allocations().stream()
+                            .map(l -> new AllocationView(l.orderid(), l.sku(), l.qty(), b.reference())))
+                    .sorted(Comparator.comparing(AllocationView::orderid).thenComparing(AllocationView::sku))
+                    .toList();
+        }
+    }
+
+    private Stream<Batch> storedBatches() {
+        return products.values().stream().flatMap(p -> p.batches().stream());
+    }
+
+    private static long available(Product product, boolean incoming) {
+        return product.batches().stream()
+                .filter(b -> (b.eta() != null) == incoming)
+                .mapToLong(Batch::availableQuantity)
+                .sum();
     }
 
     private record Tracked(Integer loadedVersion, Product product) {}

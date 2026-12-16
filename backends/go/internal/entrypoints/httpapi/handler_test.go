@@ -13,7 +13,8 @@ import (
 )
 
 func TestHappyPathAndErrors(t *testing.T) {
-	h := httpapi.NewHandler(service.New(memory.NewStore()))
+	store := memory.NewStore()
+	h := httpapi.NewHandler(service.New(store), store)
 	post := func(path, body string) (int, map[string]string) {
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, path, strings.NewReader(body)))

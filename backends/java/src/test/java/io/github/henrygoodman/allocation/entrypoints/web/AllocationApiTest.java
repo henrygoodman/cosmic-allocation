@@ -45,6 +45,21 @@ class AllocationApiTest {
     }
 
     @Test
+    void viewsShowStockAndAllocations() throws Exception {
+        // The store is shared with the other tests, so use a SKU of our own and look for its rows.
+        post("/batches", "{\"ref\":\"late\",\"sku\":\"DESK\",\"qty\":10,\"eta\":\"2030-01-15\"}");
+        post("/batches", "{\"ref\":\"now\",\"sku\":\"DESK\",\"qty\":5,\"eta\":null}");
+        post("/allocate", "{\"orderid\":\"d1\",\"sku\":\"DESK\",\"qty\":3}");
+
+        assertThat(get("/products").body()).contains("{\"sku\":\"DESK\",\"instock\":2,\"incoming\":10}");
+        assertThat(get("/batches").body()).contains(
+                "{\"ref\":\"now\",\"sku\":\"DESK\",\"qty\":5,\"available\":2,\"eta\":null},"
+                        + "{\"ref\":\"late\",\"sku\":\"DESK\",\"qty\":10,\"available\":10,\"eta\":\"2030-01-15\"}");
+        assertThat(get("/allocations").body())
+                .contains("{\"orderid\":\"d1\",\"sku\":\"DESK\",\"qty\":3,\"batchref\":\"now\"}");
+    }
+
+    @Test
     void happyPathAndErrors() throws Exception {
         assertThat(post("/batches", "{\"ref\":\"b1\",\"sku\":\"LAMP\",\"qty\":5,\"eta\":null}").statusCode())
                 .isEqualTo(201);

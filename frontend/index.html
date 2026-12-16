@@ -1,0 +1,337 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Allocation</title>
+<link rel="icon" href="data:,">
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: light-dark(#f6f7f7, #151819); --panel: light-dark(#fff, #1e2224);
+    --text: light-dark(#1c2224, #e6eaeb); --muted: light-dark(#5b666a, #9aa6aa);
+    --line: light-dark(#d5dbdd, #363d40); --accent: light-dark(#0b6470, #6cc5d1);
+    --on-accent: light-dark(#fff, #10292d);
+    --ok: light-dark(#1d7440, #6fce92); --bad: light-dark(#b3261e, #ff9b92);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.5 system-ui, sans-serif; }
+  .wrap { max-width: 1200px; margin: 0 auto; padding: 24px 16px; }
+  header { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px; margin-bottom: 24px; }
+  h1 { font-size: 24px; margin: 0; }
+  h2 { font-size: 18px; margin: 0; }
+  a { color: var(--accent); }
+  fieldset { display: flex; gap: 8px; margin: 0; padding: 0; border: 0; }
+  fieldset label { display: flex; align-items: center; gap: 8px; padding: 8px 14px; cursor: pointer;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 6px; }
+  fieldset label:has(:checked) { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+  fieldset input { margin: 0; accent-color: var(--accent); }
+  .health { font-size: 13px; color: var(--muted); }
+  .health.up { color: var(--ok); } .health.down { color: var(--bad); }
+  main { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 32px; align-items: start; }
+  h3 { font-size: 16px; margin: 24px 0 8px; }
+  .muted { color: var(--muted); } .small { font-size: 14px; }
+  #catalogue { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 12px; margin-bottom: 24px; }
+  .card { display: grid; gap: 4px; align-content: start; padding: 14px 16px; text-align: left; color: var(--text);
+    background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
+  .card:hover { border-color: var(--accent); }
+  .card[aria-pressed=true] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+  .card strong { font-size: 17px; overflow-wrap: anywhere; }
+  .card.new { border-style: dashed; color: var(--accent); align-content: center; }
+  .panel { padding: 20px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
+  form { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; }
+  form label { display: grid; gap: 4px; font-size: 14px; color: var(--muted); }
+  form input[type=number] { width: 100px; }
+  form input[type=date] { width: 170px; }
+  .result { min-height: 24px; margin: 8px 0 0; }
+  .result.ok { color: var(--ok); } .result.bad { color: var(--bad); }
+  #batches { list-style: none; margin: 0; padding: 0; }
+  #batches li { padding: 12px 0; border-top: 1px solid var(--line); }
+  .row { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 16px; }
+  meter { width: 100%; height: 10px; margin: 6px 0; }
+  input:not([type=radio]) { font: inherit; color: var(--text); padding: 8px 10px;
+    background: var(--bg); border: 1px solid var(--line); border-radius: 6px; }
+  button { font: inherit; cursor: pointer; border-radius: 6px; padding: 8px 12px; }
+  form button { border: 0; background: var(--accent); color: var(--on-accent); font-weight: 600; }
+  button:disabled { opacity: .6; cursor: wait; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .log-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+  #clear { background: none; border: 1px solid var(--line); color: var(--text); padding: 4px 10px; font-size: 14px; }
+  #log { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+  #log li { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
+  #log summary { padding: 10px 12px; cursor: pointer; }
+  #log pre { padding: 0 12px 12px; margin: 0; max-height: 320px; overflow: auto; }
+  .line { display: inline-flex; flex-wrap: wrap; gap: 2px 10px; width: calc(100% - 20px); vertical-align: top;
+    font: 13px/1.5 ui-monospace, monospace; }
+  .line .ok { color: var(--ok); font-weight: 600; } .line .bad { color: var(--bad); font-weight: 600; }
+  .line .time { margin-left: auto; color: var(--muted); }
+  pre { font: 13px/1.5 ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+  pre.sent { color: var(--muted); }
+  [hidden] { display: none !important; }
+  @media (max-width: 860px) { main { grid-template-columns: minmax(0, 1fr); } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Allocation</h1>
+    <fieldset id="backends" aria-label="Backend">
+      <label><input type="radio" name="backend" value="rust" checked> Rust <span class="health"></span></label>
+      <label><input type="radio" name="backend" value="java"> Java <span class="health"></span></label>
+      <label><input type="radio" name="backend" value="go"> Go <span class="health"></span></label>
+    </fieldset>
+    <a id="docs" target="_blank" rel="noopener">API docs</a>
+  </header>
+
+  <main>
+    <div>
+      <div id="catalogue" role="group" aria-label="Products"></div>
+      <p id="down" class="panel" hidden></p>
+
+      <section id="product" class="panel" hidden>
+        <h2 id="name"></h2>
+        <p id="stock" class="muted" style="margin: 4px 0 16px"></p>
+        <form id="order">
+          <label>Quantity <input name="qty" type="number" min="1" max="1000000" value="1" required></label>
+          <button>Place order</button>
+        </form>
+        <p class="result" role="status"></p>
+
+        <h3>Stock</h3>
+        <p class="muted small" style="margin: 0 0 8px">Orders are filled from the top: stock in the warehouse, then the earliest delivery.</p>
+        <ul id="batches"></ul>
+
+        <h3>Receive more stock</h3>
+        <form id="restock">
+          <label>Quantity <input name="qty" type="number" min="1" max="1000000" value="20" required></label>
+          <label>Arrives (empty if here now) <input name="eta" type="date"></label>
+          <button>Add stock</button>
+        </form>
+      </section>
+
+      <section id="new-product" class="panel" hidden>
+        <h2 style="margin-bottom: 16px">New product</h2>
+        <form id="create">
+          <label>Name <input name="name" placeholder="Red chair" required pattern=".*[A-Za-z0-9].*"
+            title="Use at least one letter or number"></label>
+          <label>Quantity <input name="qty" type="number" min="1" max="1000000" value="20" required></label>
+          <label>Arrives (empty if here now) <input name="eta" type="date"></label>
+          <button>Add product</button>
+        </form>
+        <p class="result" role="status"></p>
+      </section>
+    </div>
+
+    <section aria-labelledby="log-title">
+      <div class="log-head">
+        <h2 id="log-title">API calls</h2>
+        <button id="clear" type="button">Clear</button>
+      </div>
+      <ol id="log"></ol>
+    </section>
+  </main>
+</div>
+
+<script>
+const PORTS = { rust: 8081, java: 8082, go: 8083 }; // published in docker-compose.yml, for the docs link
+const $ = (selector) => document.querySelector(selector);
+const radios = [...document.querySelectorAll("[name=backend]")];
+const backend = () => radios.find((r) => r.checked).value;
+const backendName = () => radios.find((r) => r.checked).nextSibling.textContent.trim();
+
+let data = { products: [], batches: [], allocations: [] };
+let selected; // a SKU, or null while adding a new product
+let loads = 0;
+
+function el(tag, className, ...children) {
+  const node = document.createElement(tag);
+  node.className = className;
+  node.append(...children);
+  return node;
+}
+
+// The API speaks in SKUs, batch references and order IDs. People see names; the page makes up the IDs.
+const toName = (sku) => { const s = sku.replaceAll("-", " ").toLowerCase(); return s.charAt(0).toUpperCase() + s.slice(1); };
+const toSku = (name) => name.toUpperCase().replace(/[^A-Z0-9]+/g, "-").replace(/^-|-$/g, "");
+const newId = (prefix) => `${prefix}-${crypto.getRandomValues(new Uint32Array(1))[0].toString(36)}`;
+const toDate = (iso) => new Date(`${iso}T00:00`).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+
+// ---- API ----
+
+async function api(method, path, body) {
+  const target = backend();
+  const start = performance.now();
+  let result;
+  try {
+    const res = await fetch(`/api/${target}${path}`, {
+      method,
+      headers: body && { "content-type": "application/json" },
+      body: body && JSON.stringify(body),
+    });
+    result = { ok: res.ok, status: `${res.status}`, text: await res.text() };
+  } catch (e) {
+    result = { ok: false, status: "No response", text: JSON.stringify({ message: e.message }) };
+  }
+  try { result.json = JSON.parse(result.text); } catch { result.json = null; }
+  logCall(target, method, path, body, result, Math.round(performance.now() - start));
+  return result;
+}
+
+function logCall(target, method, path, body, { ok, status, text, json }, ms) {
+  const line = el("span", "line", el("span", "", target), el("span", "", `${method} ${path}`),
+    el("span", ok ? "ok" : "bad", status), el("span", "time", `${ms} ms`));
+  const details = el("details", "", el("summary", "", line));
+  if (body) details.append(el("pre", "sent", `Sent ${JSON.stringify(body, null, 2)}`));
+  details.append(el("pre", "", json ? JSON.stringify(json, null, 2) : text || "(empty body)"));
+  details.open = method !== "GET" || !ok; // reads run after every action, so keep them folded
+  $("#log").prepend(el("li", "", details));
+  while ($("#log").children.length > 100) $("#log").lastChild.remove();
+}
+
+async function load() {
+  const turn = ++loads;
+  const [products, batches, allocations] = await Promise.all(
+    ["/products", "/batches", "/allocations"].map((path) => api("GET", path)));
+  if (turn !== loads) return; // a newer load (or another backend) has taken over
+  const failed = [products, batches, allocations].find((r) => !r.ok);
+  $("#down").hidden = !failed;
+  if (failed) {
+    $("#down").textContent = `Could not load products from ${backendName()}. ${failed.json?.message ?? ""}`;
+    $("#catalogue").replaceChildren();
+    $("#product").hidden = $("#new-product").hidden = true;
+    return;
+  }
+  data = { products: products.json, batches: batches.json, allocations: allocations.json };
+  if (selected !== null && !data.products.some((p) => p.sku === selected)) selected = data.products[0]?.sku ?? null;
+  render();
+}
+
+// ---- Page ----
+
+function stockText({ instock, incoming }) {
+  return [instock > 0 ? `${instock} in stock` : "None in stock", incoming > 0 && `${incoming} on the way`]
+    .filter(Boolean).join(", ");
+}
+
+function render() {
+  const focused = document.activeElement?.closest(".card")?.dataset.sku;
+  const cards = data.products.map((p) => {
+    const card = el("button", "card", el("strong", "", toName(p.sku)), el("span", "muted small", stockText(p)));
+    card.dataset.sku = p.sku;
+    card.setAttribute("aria-pressed", p.sku === selected);
+    card.onclick = () => select(p.sku);
+    return card;
+  });
+  const add = el("button", "card new", "+ New product");
+  add.dataset.sku = "";
+  add.setAttribute("aria-pressed", selected === null);
+  add.onclick = () => select(null);
+  $("#catalogue").replaceChildren(...cards, add);
+  if (focused !== undefined) [...cards, add].find((c) => c.dataset.sku === focused)?.focus();
+
+  const product = data.products.find((p) => p.sku === selected);
+  $("#product").hidden = !product;
+  $("#new-product").hidden = !!product;
+  if (!product) return;
+  $("#name").textContent = toName(product.sku);
+  $("#stock").textContent = stockText(product);
+  $("#batches").replaceChildren(...data.batches.filter((b) => b.sku === selected).map(batchRow));
+}
+
+function batchRow(batch) {
+  const orders = data.allocations.filter((a) => a.batchref === batch.ref && a.sku === batch.sku);
+  const left = document.createElement("meter");
+  left.max = Math.max(batch.qty, 1);
+  left.value = batch.available;
+  left.setAttribute("aria-label", "Units left");
+  return el("li", "",
+    el("div", "row", el("span", "", batch.eta ? `Arriving ${toDate(batch.eta)}` : "In the warehouse"),
+      el("span", "", `${batch.available} of ${batch.qty} left`)),
+    left,
+    el("div", "muted small", orders.length
+      ? `Ordered: ${orders.map((o) => `${o.qty} (${o.orderid})`).join(", ")}`
+      : "No orders yet"));
+}
+
+function select(sku) {
+  selected = sku;
+  showResult("", true);
+  render();
+}
+
+function showResult(text, ok) {
+  for (const node of document.querySelectorAll(".result")) {
+    node.textContent = text;
+    node.className = `result ${ok ? "ok" : "bad"}`;
+  }
+}
+
+async function placeOrder(form) {
+  const sku = selected;
+  const qty = Number(form.qty.value);
+  const orderid = newId("order");
+  const res = await api("POST", "/allocate", { orderid, sku, qty });
+  await load();
+  if (selected !== sku) return;
+  const batches = data.batches.filter((b) => b.sku === sku);
+  if (res.ok) {
+    const eta = batches.find((b) => b.ref === res.json.batchref)?.eta;
+    showResult(`Ordered ${qty}. ${eta ? `Ships when stock arrives on ${toDate(eta)}.` : "Ships from the warehouse now."}`, true);
+  } else {
+    // One batch has to cover the whole order line, which "out of stock" alone doesn't explain.
+    const most = Math.max(0, ...batches.map((b) => b.available));
+    const tooBig = res.status === "400" && most > 0 && qty > most;
+    showResult(tooBig ? `An order has to come from a single delivery, and the most any has left is ${most}.`
+      : res.json?.message ?? "The order failed.", false);
+  }
+}
+
+async function addStock(sku, form) {
+  const res = await api("POST", "/batches",
+    { ref: newId("batch"), sku, qty: Number(form.qty.value), eta: form.eta.value || null });
+  if (res.ok) {
+    selected = sku;
+    form.reset();
+  }
+  await load();
+  if (selected === sku || !res.ok) showResult(res.ok ? "Stock added." : res.json?.message ?? "Could not add stock.", res.ok);
+}
+
+function onSubmit(id, action) {
+  $(id).addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const button = event.target.querySelector("button");
+    button.disabled = true;
+    try { await action(event.target); } finally { button.disabled = false; }
+  });
+}
+
+async function checkHealth(radio) {
+  const label = radio.parentElement.querySelector(".health");
+  const up = await fetch(`/api/${radio.value}/health`).then((r) => r.ok, () => false);
+  label.textContent = up ? "up" : "down";
+  label.className = `health ${up ? "up" : "down"}`;
+}
+const checkAll = () => radios.forEach(checkHealth);
+
+function selectBackend() {
+  localStorage.setItem("backend", backend());
+  $("#docs").href = `http://${location.hostname}:${PORTS[backend()]}/docs`;
+  showResult("", true);
+  load();
+}
+
+onSubmit("#order", placeOrder);
+onSubmit("#restock", (form) => addStock(selected, form));
+onSubmit("#create", (form) => addStock(toSku(form.elements.name.value), form));
+$("#clear").addEventListener("click", () => $("#log").replaceChildren());
+$("#backends").addEventListener("change", selectBackend);
+
+const saved = radios.find((r) => r.value === localStorage.getItem("backend"));
+if (saved) saved.checked = true;
+selectBackend();
+checkAll();
+setInterval(checkAll, 10000);
+</script>
+</body>
+</html>

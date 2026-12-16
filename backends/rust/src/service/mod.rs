@@ -1,6 +1,7 @@
 //! Service layer (use cases). Depends only on the domain and on the ports in `ports`.
 
 pub mod ports;
+pub mod views;
 
 use chrono::NaiveDate;
 
