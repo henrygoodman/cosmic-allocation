@@ -50,11 +50,32 @@ func (u *unitOfWork) Get(_ context.Context, sku string) (*domain.Product, error)
 	return t.product, nil
 }
 
+func (u *unitOfWork) GetByBatchRef(ctx context.Context, batchRef string) (*domain.Product, error) {
+	sku, ok := u.store.skuOfBatch(batchRef)
+	if !ok {
+		return nil, nil
+	}
+	return u.Get(ctx, sku)
+}
+
+func (s *Store) skuOfBatch(batchRef string) (sku string, ok bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, p := range s.products {
+		for _, b := range p.Batches {
+			if b.Reference == batchRef {
+				return p.SKU, true
+			}
+		}
+	}
+	return "", false
+}
+
 func (u *unitOfWork) Add(p *domain.Product) {
 	u.seen[p.SKU] = &tracked{product: p}
 }
 
-func (u *unitOfWork) Commit(context.Context) error {
+func (u *unitOfWork) Commit(context.Context) ([]domain.Event, error) {
 	u.store.mu.Lock()
 	defer u.store.mu.Unlock()
 	// Check every product first so a conflict leaves the store untouched (all or nothing).
@@ -63,14 +84,16 @@ func (u *unitOfWork) Commit(context.Context) error {
 		switch {
 		case t.loadedVersion == nil && exists,
 			t.loadedVersion != nil && (!exists || current.VersionNumber != *t.loadedVersion):
-			return &service.ConflictError{SKU: sku}
+			return nil, &service.ConflictError{SKU: sku}
 		}
 	}
+	var events []domain.Event
 	for sku, t := range u.seen {
 		u.store.products[sku] = t.product.Clone()
+		events = append(events, t.product.PopEvents()...)
 	}
 	u.seen = map[string]*tracked{}
-	return nil
+	return events, nil
 }
 
 func (u *unitOfWork) Rollback(context.Context) {

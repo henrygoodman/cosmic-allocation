@@ -12,8 +12,10 @@ import (
 	"net/http"
 	"os"
 
+	"github.com/henrygoodman/cosmic-allocation/backends/go/internal/adapters/logging"
 	"github.com/henrygoodman/cosmic-allocation/backends/go/internal/adapters/memory"
 	"github.com/henrygoodman/cosmic-allocation/backends/go/internal/adapters/postgres"
+	"github.com/henrygoodman/cosmic-allocation/backends/go/internal/bootstrap"
 	"github.com/henrygoodman/cosmic-allocation/backends/go/internal/entrypoints/httpapi"
 	"github.com/henrygoodman/cosmic-allocation/backends/go/internal/service"
 )
@@ -41,7 +43,8 @@ func main() {
 
 	port := getenv("PORT", "8080")
 	log.Printf("allocation (go, %s store) listening on :%s", store, port)
-	log.Fatal(http.ListenAndServe(":"+port, httpapi.NewHandler(service.New(adapter), adapter)))
+	bus := bootstrap.MessageBus(&service.Handlers{UnitsOfWork: adapter, Notifications: logging.Notifications{}})
+	log.Fatal(http.ListenAndServe(":"+port, httpapi.NewHandler(bus, adapter)))
 }
 
 func getenv(key, fallback string) string {

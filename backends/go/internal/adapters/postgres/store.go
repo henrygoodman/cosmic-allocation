@@ -68,6 +68,18 @@ func (u *unitOfWork) Get(ctx context.Context, sku string) (*domain.Product, erro
 	return p, nil
 }
 
+func (u *unitOfWork) GetByBatchRef(ctx context.Context, batchRef string) (*domain.Product, error) {
+	var sku string
+	err := u.tx.QueryRow(ctx, "SELECT sku FROM batches WHERE reference = $1", batchRef).Scan(&sku)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("storage error: %w", err)
+	}
+	return u.Get(ctx, sku)
+}
+
 func (u *unitOfWork) Add(p *domain.Product) {
 	u.seen[p.SKU] = &tracked{product: p}
 }
@@ -164,25 +176,27 @@ func (u *unitOfWork) save(ctx context.Context, t *tracked) error {
 	return nil
 }
 
-func (u *unitOfWork) Commit(ctx context.Context) error {
+func (u *unitOfWork) Commit(ctx context.Context) ([]domain.Event, error) {
+	var events []domain.Event
 	for _, t := range u.seen {
 		if err := u.save(ctx, t); err != nil {
 			var conflict *service.ConflictError
 			var pgErr *pgconn.PgError
 			switch {
 			case errors.As(err, &conflict):
-				return err
+				return nil, err
 			case errors.As(err, &pgErr) && pgErr.Code == "23505": // unique violation: a concurrent insert won
-				return &service.ConflictError{SKU: t.product.SKU}
+				return nil, &service.ConflictError{SKU: t.product.SKU}
 			default:
-				return fmt.Errorf("storage error: %w", err)
+				return nil, fmt.Errorf("storage error: %w", err)
 			}
 		}
+		events = append(events, t.product.PopEvents()...)
 	}
 	if err := u.tx.Commit(ctx); err != nil {
-		return fmt.Errorf("storage error: %w", err)
+		return nil, fmt.Errorf("storage error: %w", err)
 	}
-	return nil
+	return events, nil
 }
 
 func (u *unitOfWork) Rollback(ctx context.Context) {

@@ -6,15 +6,10 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
-
-	"github.com/henrygoodman/cosmic-allocation/backends/go/internal/adapters/memory"
-	"github.com/henrygoodman/cosmic-allocation/backends/go/internal/entrypoints/httpapi"
-	"github.com/henrygoodman/cosmic-allocation/backends/go/internal/service"
 )
 
 func TestHappyPathAndErrors(t *testing.T) {
-	store := memory.NewStore()
-	h := httpapi.NewHandler(service.New(store), store)
+	h := newHandler()
 	post := func(path, body string) (int, map[string]string) {
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, path, strings.NewReader(body)))

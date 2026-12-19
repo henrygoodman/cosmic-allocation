@@ -5,15 +5,10 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
-
-	"github.com/henrygoodman/cosmic-allocation/backends/go/internal/adapters/memory"
-	"github.com/henrygoodman/cosmic-allocation/backends/go/internal/entrypoints/httpapi"
-	"github.com/henrygoodman/cosmic-allocation/backends/go/internal/service"
 )
 
 func TestServesSpecAndDocs(t *testing.T) {
-	store := memory.NewStore()
-	h := httpapi.NewHandler(service.New(store), store)
+	h := newHandler()
 	for _, tc := range []struct{ path, contentType, needle string }{
 		{"/openapi.yaml", "application/yaml", "title: Allocation API"},
 		{"/docs", "text/html; charset=utf-8", "swagger-ui"},

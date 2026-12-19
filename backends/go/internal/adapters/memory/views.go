@@ -69,6 +69,11 @@ func (s *Store) Allocations(context.Context) ([]service.AllocationView, error) {
 	return views, nil
 }
 
+func (s *Store) AllocationsForOrder(ctx context.Context, orderID string) ([]service.AllocationView, error) {
+	views, err := s.Allocations(ctx)
+	return slices.DeleteFunc(views, func(v service.AllocationView) bool { return v.OrderID != orderID }), err
+}
+
 // eachProduct visits the stored products in SKU order while holding the lock.
 func (s *Store) eachProduct(visit func(*domain.Product)) {
 	s.mu.Lock()

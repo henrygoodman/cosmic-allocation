@@ -9,6 +9,7 @@ type Views interface {
 	Products(ctx context.Context) ([]ProductView, error)
 	Batches(ctx context.Context) ([]BatchView, error)
 	Allocations(ctx context.Context) ([]AllocationView, error)
+	AllocationsForOrder(ctx context.Context, orderID string) ([]AllocationView, error)
 }
 
 type ProductView struct {

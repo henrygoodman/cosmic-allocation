@@ -39,9 +39,17 @@ func (s *Store) Allocations(ctx context.Context) ([]service.AllocationView, erro
 		ORDER BY a.orderid, a.sku, b.id`)
 }
 
+func (s *Store) AllocationsForOrder(ctx context.Context, orderID string) ([]service.AllocationView, error) {
+	return query[service.AllocationView](ctx, s, `
+		SELECT a.orderid, a.sku, a.qty, b.reference
+		FROM allocations a JOIN batches b ON b.id = a.batch_id
+		WHERE a.orderid = $1
+		ORDER BY a.sku, b.id`, orderID)
+}
+
 // query scans each row into a T, matching columns to struct fields by position.
-func query[T any](ctx context.Context, s *Store, sql string) ([]T, error) {
-	rows, err := s.pool.Query(ctx, sql)
+func query[T any](ctx context.Context, s *Store, sql string, args ...any) ([]T, error) {
+	rows, err := s.pool.Query(ctx, sql, args...)
 	if err != nil {
 		return nil, fmt.Errorf("storage error: %w", err)
 	}

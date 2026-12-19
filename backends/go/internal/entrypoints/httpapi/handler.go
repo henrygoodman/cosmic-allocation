@@ -1,4 +1,4 @@
-// Package httpapi is the HTTP entrypoint (net/http): JSON to service calls, errors to status
+// Package httpapi is the HTTP entrypoint (net/http): JSON to commands, errors to status
 // codes, no business logic. The contract is ../../api/openapi.yaml, served at /openapi.yaml with
 // Swagger UI at /docs (see docs.go).
 package httpapi
@@ -14,8 +14,8 @@ import (
 	"github.com/henrygoodman/cosmic-allocation/backends/go/internal/service"
 )
 
-// NewHandler takes the write side (svc) and the read side (views).
-func NewHandler(svc *service.Service, views service.Views) http.Handler {
+// NewHandler takes the write side (bus) and the read side (views).
+func NewHandler(bus *service.MessageBus, views service.Views) http.Handler {
 	mux := http.NewServeMux()
 	registerDocs(mux)
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
@@ -51,7 +51,7 @@ func NewHandler(svc *service.Service, views service.Views) http.Handler {
 			}
 			eta = &t
 		}
-		if err := svc.AddBatch(r.Context(), req.Ref, req.SKU, *req.Qty, eta); err != nil {
+		if err := bus.Handle(r.Context(), domain.CreateBatch{Ref: req.Ref, SKU: req.SKU, Qty: *req.Qty, ETA: eta}); err != nil {
 			writeServiceError(w, err)
 			return
 		}
@@ -74,12 +74,24 @@ func NewHandler(svc *service.Service, views service.Views) http.Handler {
 			writeError(w, http.StatusBadRequest, "qty must be at least 1")
 			return
 		}
-		ref, err := svc.Allocate(r.Context(), req.OrderID, req.SKU, *req.Qty)
+		if err := bus.Handle(r.Context(), domain.Allocate{OrderID: req.OrderID, SKU: req.SKU, Qty: *req.Qty}); err != nil {
+			writeServiceError(w, err)
+			return
+		}
+		// Commands return no data, so read the result back (chapter 12). The book answers 202 and lets
+		// the client do this; our shared contract promises the batch reference, so we do it here.
+		lines, err := views.AllocationsForOrder(r.Context(), req.OrderID)
 		if err != nil {
 			writeServiceError(w, err)
 			return
 		}
-		writeJSON(w, http.StatusCreated, map[string]string{"batchref": ref})
+		for _, line := range lines {
+			if line.SKU == req.SKU && line.Qty == *req.Qty {
+				writeJSON(w, http.StatusCreated, map[string]string{"batchref": line.BatchRef})
+				return
+			}
+		}
+		writeError(w, http.StatusBadRequest, "Out of stock for sku "+req.SKU)
 	})
 	return mux
 }
@@ -106,10 +118,9 @@ func decode(w http.ResponseWriter, r *http.Request, dst any) bool {
 
 func writeServiceError(w http.ResponseWriter, err error) {
 	var invalid *service.InvalidSKUError
-	var oos *domain.OutOfStockError
 	var conflict *service.ConflictError
 	switch {
-	case errors.As(err, &invalid), errors.As(err, &oos):
+	case errors.As(err, &invalid):
 		writeError(w, http.StatusBadRequest, err.Error())
 	case errors.As(err, &conflict):
 		writeError(w, http.StatusConflict, err.Error())

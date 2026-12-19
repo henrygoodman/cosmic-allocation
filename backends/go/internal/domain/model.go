@@ -1,8 +1,7 @@
-// Package domain is the domain model: no I/O, no framework types. Mirrors Cosmic Python chapters 1 and 7.
+// Package domain is the domain model: no I/O, no framework types. Mirrors Cosmic Python chapters 1 and 7 to 9.
 package domain
 
 import (
-	"fmt"
 	"sort"
 	"time"
 )
@@ -13,10 +12,6 @@ type OrderLine struct {
 	SKU     string
 	Qty     int
 }
-
-type OutOfStockError struct{ SKU string }
-
-func (e *OutOfStockError) Error() string { return fmt.Sprintf("Out of stock for sku %s", e.SKU) }
 
 // Batch is an entity identified by its reference. A nil ETA means it is already in the warehouse.
 type Batch struct {
@@ -74,6 +69,15 @@ func (b *Batch) Allocate(line OrderLine) {
 
 func (b *Batch) Deallocate(line OrderLine) { delete(b.allocations, line) }
 
+// deallocateOne removes one line and returns it. The book pops an arbitrary one; taking the last by
+// order ID makes the result predictable. The batch must have allocations.
+func (b *Batch) deallocateOne() OrderLine {
+	lines := b.Allocations()
+	line := lines[len(lines)-1]
+	b.Deallocate(line)
+	return line
+}
+
 // before reports whether b is preferred over other: in-stock batches first, then earliest ETA.
 func (b *Batch) before(other *Batch) bool {
 	switch {
@@ -91,13 +95,17 @@ func (b *Batch) clone() *Batch {
 }
 
 // Product is the aggregate root: all batches of one SKU change together, guarded by VersionNumber.
+// It records what happened to it as events, which the unit of work hands over on commit.
 type Product struct {
 	SKU           string
 	Batches       []*Batch
 	VersionNumber int
+	events        []Event
 }
 
-func (p *Product) Allocate(line OrderLine) (string, error) {
+// Allocate puts the line in the best batch that can take all of it and returns that batch's
+// reference, or false if none can. Either way it records an event.
+func (p *Product) Allocate(line OrderLine) (batchRef string, ok bool) {
 	var best *Batch
 	for _, b := range p.Batches {
 		if b.CanAllocate(line) && (best == nil || b.before(best)) {
@@ -105,14 +113,40 @@ func (p *Product) Allocate(line OrderLine) (string, error) {
 		}
 	}
 	if best == nil {
-		return "", &OutOfStockError{SKU: line.SKU}
+		p.events = append(p.events, OutOfStock{SKU: line.SKU})
+		return "", false
 	}
 	best.Allocate(line)
 	p.VersionNumber++
-	return best.Reference, nil
+	p.events = append(p.events, Allocated{OrderID: line.OrderID, SKU: line.SKU, Qty: line.Qty, BatchRef: best.Reference})
+	return best.Reference, true
+}
+
+// ChangeBatchQuantity corrects how much a batch holds. If it is now over-allocated, lines are
+// deallocated until it fits, each recording an event so that it can be allocated again elsewhere.
+func (p *Product) ChangeBatchQuantity(batchRef string, qty int) {
+	for _, b := range p.Batches {
+		if b.Reference != batchRef {
+			continue
+		}
+		b.purchasedQuantity = qty
+		for b.AvailableQuantity() < 0 && len(b.allocations) > 0 {
+			p.events = append(p.events, Deallocated(b.deallocateOne()))
+		}
+		p.VersionNumber++
+		return
+	}
+}
+
+// PopEvents returns the events recorded so far and forgets them, so each is handled once.
+func (p *Product) PopEvents() []Event {
+	events := p.events
+	p.events = nil
+	return events
 }
 
 // Clone is a deep copy, so an in-memory store behaves like a database (changes invisible until commit).
+// Events are not copied: they are news about this instance, not part of its state.
 func (p *Product) Clone() *Product {
 	batches := make([]*Batch, len(p.Batches))
 	for i, b := range p.Batches {
