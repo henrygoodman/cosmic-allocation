@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use super::Tracked;
-use crate::domain::Product;
+use crate::domain::{DuplicateBatch, Product};
 use crate::service::views::{AllocationView, BatchView, ProductView, Views};
 use crate::service::{ProductRepository, StoreError, UnitOfWork, UnitOfWorkFactory};
 
@@ -74,6 +74,15 @@ impl UnitOfWork for InMemoryUnitOfWork {
             let current = store.get(sku).map(|p| p.version_number);
             if current != tracked.loaded_version {
                 return Err(StoreError::Conflict(sku.clone()));
+            }
+            // Like the UNIQUE constraint in Postgres: no other SKU may have the same reference.
+            let mut others = store
+                .values()
+                .filter(|p| p.sku != *sku)
+                .flat_map(|p| &p.batches);
+            let ours = &tracked.product.batches;
+            if let Some(b) = others.find(|o| ours.iter().any(|b| b.reference == o.reference)) {
+                return Err(DuplicateBatch(b.reference.clone()).into());
             }
         }
         for (sku, tracked) in self.products.seen {

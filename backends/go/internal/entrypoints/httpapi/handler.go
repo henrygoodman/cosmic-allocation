@@ -118,9 +118,10 @@ func decode(w http.ResponseWriter, r *http.Request, dst any) bool {
 
 func writeServiceError(w http.ResponseWriter, err error) {
 	var invalid *service.InvalidSKUError
+	var duplicate *domain.DuplicateBatchError
 	var conflict *service.ConflictError
 	switch {
-	case errors.As(err, &invalid):
+	case errors.As(err, &invalid), errors.As(err, &duplicate):
 		writeError(w, http.StatusBadRequest, err.Error())
 	case errors.As(err, &conflict):
 		writeError(w, http.StatusConflict, err.Error())

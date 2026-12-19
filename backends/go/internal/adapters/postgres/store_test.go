@@ -159,6 +159,19 @@ func TestConcurrentUpdatesToAVersionAreNotAllowed(t *testing.T) {
 	}
 }
 
+func TestABatchReferenceCannotBeReusedByAnotherSKU(t *testing.T) {
+	store := newStore(t)
+	run(t, store, domain.CreateBatch{Ref: "b1", SKU: "LAMP", Qty: 10})
+	uow, err := store.Begin(t.Context())
+	must(t, err)
+	defer uow.Rollback(t.Context())
+	uow.Products().Add(&domain.Product{SKU: "CHAIR", Batches: []*domain.Batch{domain.NewBatch("b1", "CHAIR", 5, nil)}})
+	var duplicate *domain.DuplicateBatchError
+	if _, err := uow.Commit(t.Context()); !errors.As(err, &duplicate) {
+		t.Fatalf("err = %v, want DuplicateBatchError", err)
+	}
+}
+
 func TestRollbackDiscardsChanges(t *testing.T) {
 	store := newStore(t)
 	run(t, store, domain.CreateBatch{Ref: "b1", SKU: "LAMP", Qty: 10})

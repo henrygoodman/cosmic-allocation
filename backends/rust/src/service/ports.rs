@@ -5,12 +5,14 @@
 
 use std::future::Future;
 
-use crate::domain::Product;
+use crate::domain::{DuplicateBatch, Product};
 
 #[derive(Debug, thiserror::Error)]
 pub enum StoreError {
     #[error("Concurrent update to sku {0}, please retry")]
     Conflict(String),
+    #[error(transparent)]
+    DuplicateBatch(#[from] DuplicateBatch),
     #[error("storage error: {0}")]
     Backend(String),
 }

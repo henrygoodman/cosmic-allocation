@@ -1,6 +1,7 @@
 package io.github.henrygoodman.allocation.adapters.jdbc;
 
 import io.github.henrygoodman.allocation.domain.Batch;
+import io.github.henrygoodman.allocation.domain.DuplicateBatch;
 import io.github.henrygoodman.allocation.domain.OrderLine;
 import io.github.henrygoodman.allocation.domain.Product;
 import io.github.henrygoodman.allocation.service.ConcurrencyConflict;
@@ -137,7 +138,7 @@ final class JdbcProductRepository implements ProductRepository {
                 st.setObject(4, batch.eta());
                 try (ResultSet rs = st.executeQuery()) {
                     if (!rs.next()) {
-                        throw new StoreException("batch reference " + batch.reference() + " belongs to another sku", null);
+                        throw new DuplicateBatch(batch.reference()); // it belongs to another sku
                     }
                     batchId = rs.getInt(1);
                 }

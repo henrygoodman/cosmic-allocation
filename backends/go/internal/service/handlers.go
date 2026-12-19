@@ -30,8 +30,8 @@ func (h *Handlers) CreateBatch(ctx context.Context, cmd domain.CreateBatch) ([]d
 	batch := domain.NewBatch(cmd.Ref, cmd.SKU, cmd.Qty, cmd.ETA)
 	if product == nil {
 		uow.Products().Add(&domain.Product{SKU: cmd.SKU, Batches: []*domain.Batch{batch}})
-	} else {
-		product.Batches = append(product.Batches, batch)
+	} else if err := product.AddBatch(batch); err != nil {
+		return nil, err
 	}
 	return uow.Commit(ctx)
 }

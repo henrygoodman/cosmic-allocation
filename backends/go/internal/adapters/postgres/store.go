@@ -158,7 +158,7 @@ func (u *unitOfWork) save(ctx context.Context, t *tracked) error {
 			eta = EXCLUDED.eta WHERE batches.sku = EXCLUDED.sku RETURNING id`,
 			b.Reference, b.SKU, b.PurchasedQuantity(), b.ETA).Scan(&id)
 		if errors.Is(err, pgx.ErrNoRows) {
-			return fmt.Errorf("batch reference %s belongs to another sku", b.Reference)
+			return &domain.DuplicateBatchError{Ref: b.Reference} // it belongs to another sku
 		}
 		if err != nil {
 			return err
@@ -181,9 +181,10 @@ func (u *unitOfWork) Commit(ctx context.Context) ([]domain.Event, error) {
 	for _, t := range u.seen {
 		if err := u.save(ctx, t); err != nil {
 			var conflict *service.ConflictError
+			var duplicate *domain.DuplicateBatchError
 			var pgErr *pgconn.PgError
 			switch {
-			case errors.As(err, &conflict):
+			case errors.As(err, &conflict), errors.As(err, &duplicate):
 				return nil, err
 			case errors.As(err, &pgErr) && pgErr.Code == "23505": // unique violation: a concurrent insert won
 				return nil, &service.ConflictError{SKU: t.product.SKU}

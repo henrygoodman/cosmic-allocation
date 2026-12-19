@@ -174,3 +174,18 @@ func TestConcurrentUpdateIsAConflictAndRaisesNoEvents(t *testing.T) {
 	}
 	a.wantAllocations(t, "o1 in b1")
 }
+
+func TestABatchReferenceCannotBeReused(t *testing.T) {
+	a := newApp()
+	a.must(t,
+		domain.CreateBatch{Ref: "b1", SKU: "LAMP", Qty: 10},
+		domain.Allocate{OrderID: "o1", SKU: "LAMP", Qty: 1},
+		domain.CreateBatch{Ref: "b2", SKU: "CHAIR", Qty: 10})
+	for _, sku := range []string{"LAMP", "CHAIR", "NEW"} {
+		var duplicate *domain.DuplicateBatchError
+		if err := a.Handle(t.Context(), domain.CreateBatch{Ref: "b1", SKU: sku, Qty: 5}); !errors.As(err, &duplicate) {
+			t.Errorf("%s: err = %v, want DuplicateBatchError", sku, err)
+		}
+	}
+	a.wantAllocations(t, "o1 in b1")
+}

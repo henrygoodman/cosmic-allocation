@@ -2,6 +2,7 @@
 package domain
 
 import (
+	"fmt"
 	"sort"
 	"time"
 )
@@ -12,6 +13,11 @@ type OrderLine struct {
 	SKU     string
 	Qty     int
 }
+
+// DuplicateBatchError means the reference is taken, by a batch of this SKU or any other.
+type DuplicateBatchError struct{ Ref string }
+
+func (e *DuplicateBatchError) Error() string { return fmt.Sprintf("Batch %s already exists", e.Ref) }
 
 // Batch is an entity identified by its reference. A nil ETA means it is already in the warehouse.
 type Batch struct {
@@ -101,6 +107,18 @@ type Product struct {
 	Batches       []*Batch
 	VersionNumber int
 	events        []Event
+}
+
+// AddBatch can only see this product's batches. The store rejects references used by another SKU.
+func (p *Product) AddBatch(batch *Batch) error {
+	for _, b := range p.Batches {
+		if b.Reference == batch.Reference {
+			return &DuplicateBatchError{Ref: batch.Reference}
+		}
+	}
+	p.Batches = append(p.Batches, batch)
+	p.VersionNumber++
+	return nil
 }
 
 // Allocate puts the line in the best batch that can take all of it and returns that batch's

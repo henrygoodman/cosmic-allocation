@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.github.henrygoodman.allocation.adapters.memory.InMemoryStore;
+import io.github.henrygoodman.allocation.domain.DuplicateBatch;
 import io.github.henrygoodman.allocation.domain.OrderLine;
 import io.github.henrygoodman.allocation.domain.OutOfStock;
 import org.junit.jupiter.api.Test;
@@ -26,6 +27,18 @@ class AllocationServiceTest {
         service.addBatch("b1", "LAMP", 1, null);
         assertThatThrownBy(() -> service.allocate("o1", "NOPE", 1)).isInstanceOf(InvalidSku.class);
         assertThatThrownBy(() -> service.allocate("o1", "LAMP", 2)).isInstanceOf(OutOfStock.class);
+    }
+
+    @Test
+    void aBatchReferenceCannotBeReused() {
+        service.addBatch("b1", "LAMP", 10, null);
+        service.addBatch("b2", "CHAIR", 10, null);
+        service.allocate("o1", "LAMP", 10);
+        for (String sku : new String[] {"LAMP", "CHAIR", "NEW"}) {
+            assertThatThrownBy(() -> service.addBatch("b1", sku, 5, null)).as(sku).isInstanceOf(DuplicateBatch.class);
+        }
+        // b1 is still full, so o1's allocation survived.
+        assertThatThrownBy(() -> service.allocate("o2", "LAMP", 1)).isInstanceOf(OutOfStock.class);
     }
 
     @Test

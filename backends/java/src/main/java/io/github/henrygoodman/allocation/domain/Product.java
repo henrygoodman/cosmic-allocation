@@ -20,8 +20,13 @@ public class Product {
     public List<Batch> batches() { return Collections.unmodifiableList(batches); }
     public int versionNumber() { return versionNumber; }
 
+    /** Can only see this product's batches. The store rejects references used by another SKU. */
     public void addBatch(Batch batch) {
+        if (batches.stream().anyMatch(b -> b.reference().equals(batch.reference()))) {
+            throw new DuplicateBatch(batch.reference());
+        }
         batches.add(batch);
+        versionNumber++;
     }
 
     public String allocate(OrderLine line) {

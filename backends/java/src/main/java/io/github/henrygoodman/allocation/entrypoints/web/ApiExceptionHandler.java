@@ -1,5 +1,6 @@
 package io.github.henrygoodman.allocation.entrypoints.web;
 
+import io.github.henrygoodman.allocation.domain.DuplicateBatch;
 import io.github.henrygoodman.allocation.domain.OutOfStock;
 import io.github.henrygoodman.allocation.service.ConcurrencyConflict;
 import io.github.henrygoodman.allocation.service.InvalidSku;
@@ -15,7 +16,9 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 @RestControllerAdvice
 class ApiExceptionHandler {
 
-    @ExceptionHandler({InvalidSku.class, OutOfStock.class, AllocationController.BadRequest.class})
+    @ExceptionHandler({
+        InvalidSku.class, OutOfStock.class, DuplicateBatch.class, AllocationController.BadRequest.class
+    })
     ResponseEntity<Map<String, String>> badRequest(RuntimeException e) {
         return error(HttpStatus.BAD_REQUEST, e.getMessage());
     }

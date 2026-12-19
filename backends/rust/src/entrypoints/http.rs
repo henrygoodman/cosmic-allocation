@@ -74,7 +74,10 @@ impl IntoResponse for ApiError {
 impl From<ServiceError> for ApiError {
     fn from(e: ServiceError) -> Self {
         let status = match &e {
-            ServiceError::InvalidSku(_) | ServiceError::OutOfStock(_) => StatusCode::BAD_REQUEST,
+            ServiceError::InvalidSku(_)
+            | ServiceError::OutOfStock(_)
+            | ServiceError::DuplicateBatch(_)
+            | ServiceError::Store(StoreError::DuplicateBatch(_)) => StatusCode::BAD_REQUEST,
             ServiceError::Store(StoreError::Conflict(_)) => StatusCode::CONFLICT,
             ServiceError::Store(StoreError::Backend(_)) => StatusCode::INTERNAL_SERVER_ERROR,
         };

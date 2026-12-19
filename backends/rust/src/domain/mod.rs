@@ -15,6 +15,11 @@ pub struct OrderLine {
 #[error("Out of stock for sku {0}")]
 pub struct OutOfStock(pub String);
 
+/// The reference is taken, by a batch of this SKU or any other.
+#[derive(Debug, thiserror::Error, PartialEq, Eq)]
+#[error("Batch {0} already exists")]
+pub struct DuplicateBatch(pub String);
+
 #[derive(Debug, Clone)]
 pub struct Batch {
     pub reference: String,
@@ -100,6 +105,16 @@ impl Product {
             batches,
             version_number,
         }
+    }
+
+    /// Can only see this product's batches. The store rejects references used by another SKU.
+    pub fn add_batch(&mut self, batch: Batch) -> Result<(), DuplicateBatch> {
+        if self.batches.iter().any(|b| b.reference == batch.reference) {
+            return Err(DuplicateBatch(batch.reference));
+        }
+        self.batches.push(batch);
+        self.version_number += 1;
+        Ok(())
     }
 
     pub fn allocate(&mut self, line: OrderLine) -> Result<String, OutOfStock> {

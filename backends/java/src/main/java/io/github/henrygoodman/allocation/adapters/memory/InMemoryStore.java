@@ -1,6 +1,7 @@
 package io.github.henrygoodman.allocation.adapters.memory;
 
 import io.github.henrygoodman.allocation.domain.Batch;
+import io.github.henrygoodman.allocation.domain.DuplicateBatch;
 import io.github.henrygoodman.allocation.domain.Product;
 import io.github.henrygoodman.allocation.service.ConcurrencyConflict;
 import io.github.henrygoodman.allocation.service.ProductRepository;
@@ -109,6 +110,13 @@ public final class InMemoryStore implements UnitOfWorkFactory, Views {
                     Integer currentVersion = current == null ? null : current.versionNumber();
                     if (!java.util.Objects.equals(currentVersion, tracked.loadedVersion())) {
                         throw new ConcurrencyConflict(sku);
+                    }
+                    // Like the UNIQUE constraint in Postgres: no other SKU may have the same reference.
+                    for (Batch batch : tracked.product().batches()) {
+                        if (storedBatches().anyMatch(
+                                b -> b.reference().equals(batch.reference()) && !b.sku().equals(sku))) {
+                            throw new DuplicateBatch(batch.reference());
+                        }
                     }
                 });
                 seen.forEach((sku, tracked) -> products.put(sku, tracked.product().copy()));

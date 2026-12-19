@@ -51,16 +51,17 @@ func (u *unitOfWork) Get(_ context.Context, sku string) (*domain.Product, error)
 }
 
 func (u *unitOfWork) GetByBatchRef(ctx context.Context, batchRef string) (*domain.Product, error) {
+	u.store.mu.Lock()
 	sku, ok := u.store.skuOfBatch(batchRef)
+	u.store.mu.Unlock()
 	if !ok {
 		return nil, nil
 	}
 	return u.Get(ctx, sku)
 }
 
+// skuOfBatch needs the caller to hold the lock.
 func (s *Store) skuOfBatch(batchRef string) (sku string, ok bool) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	for _, p := range s.products {
 		for _, b := range p.Batches {
 			if b.Reference == batchRef {
@@ -85,6 +86,11 @@ func (u *unitOfWork) Commit(context.Context) ([]domain.Event, error) {
 		case t.loadedVersion == nil && exists,
 			t.loadedVersion != nil && (!exists || current.VersionNumber != *t.loadedVersion):
 			return nil, &service.ConflictError{SKU: sku}
+		}
+		for _, b := range t.product.Batches {
+			if owner, ok := u.store.skuOfBatch(b.Reference); ok && owner != sku {
+				return nil, &domain.DuplicateBatchError{Ref: b.Reference}
+			}
 		}
 	}
 	var events []domain.Event

@@ -8,7 +8,7 @@ use sqlx::postgres::{PgConnectOptions, PgPool, PgPoolOptions};
 use sqlx::{Postgres, Transaction};
 
 use super::Tracked;
-use crate::domain::{Batch, OrderLine, Product};
+use crate::domain::{Batch, DuplicateBatch, OrderLine, Product};
 use crate::service::views::{AllocationView, BatchView, ProductView, Views};
 use crate::service::{ProductRepository, StoreError, UnitOfWork, UnitOfWorkFactory};
 
@@ -135,10 +135,8 @@ impl PgProductRepository {
             .fetch_optional(&mut **tx)
             .await?;
             let Some((id,)) = id else {
-                return Err(StoreError::Backend(format!(
-                    "batch reference {} belongs to another sku",
-                    batch.reference
-                )));
+                // It belongs to another sku.
+                return Err(DuplicateBatch(batch.reference.clone()).into());
             };
             sqlx::query("DELETE FROM allocations WHERE batch_id = $1")
                 .bind(id)

@@ -133,7 +133,7 @@ paths:
 components:
   responses:
     Error:
-      description: "400: invalid SKU, out of stock or bad input. 409: concurrent update, retry."
+      description: "400: invalid SKU, out of stock, batch reference already used, or bad input. 409: concurrent update, retry."
       content:
         application/json:
           schema:
