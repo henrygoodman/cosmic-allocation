@@ -12,6 +12,7 @@ func MessageBus(h *service.Handlers) *service.MessageBus {
 	service.OnCommand(bus, h.Allocate)
 	service.OnCommand(bus, h.ChangeBatchQuantity)
 
+	service.OnEvent(bus, h.PublishAllocated)
 	service.OnEvent(bus, h.Reallocate)
 	service.OnEvent(bus, h.SendOutOfStockNotification)
 

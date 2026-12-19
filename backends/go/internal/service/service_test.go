@@ -1,5 +1,6 @@
 // Service tests send commands to the bus and check what can be seen from outside, as the book does
-// from chapter 9 on. Only the edges are fake: an in-memory store, and notifications that are recorded.
+// from chapter 9 on. Only the edges are fake: an in-memory store, and notifications and published events
+// that are only recorded.
 package service_test
 
 import (
@@ -17,15 +18,16 @@ import (
 // app is the service layer with fake edges.
 type app struct {
 	*service.MessageBus
-	store *memory.Store
-	sent  []string // notifications
-	fail  int      // how many of the next notifications fail
-	tries int
+	store     *memory.Store
+	sent      []string // notifications
+	published []domain.Allocated
+	fail      int // how many of the next notifications fail
+	tries     int
 }
 
 func newApp() *app {
 	a := &app{store: memory.NewStore()}
-	a.MessageBus = bootstrap.MessageBus(&service.Handlers{UnitsOfWork: a.store, Notifications: a})
+	a.MessageBus = bootstrap.MessageBus(&service.Handlers{UnitsOfWork: a.store, Notifications: a, Publisher: a})
 	return a
 }
 
@@ -36,6 +38,11 @@ func (a *app) Send(_ context.Context, destination, message string) error {
 		return errors.New("mail server is down")
 	}
 	a.sent = append(a.sent, destination+": "+message)
+	return nil
+}
+
+func (a *app) PublishAllocated(_ context.Context, event domain.Allocated) error {
+	a.published = append(a.published, event)
 	return nil
 }
 
@@ -61,7 +68,7 @@ func (a *app) wantAllocations(t *testing.T, want ...string) {
 	}
 }
 
-func TestAllocatePersists(t *testing.T) {
+func TestAllocatePersistsAndPublishes(t *testing.T) {
 	a := newApp()
 	a.must(t,
 		domain.CreateBatch{Ref: "b1", SKU: "LAMP", Qty: 100},
@@ -69,6 +76,9 @@ func TestAllocatePersists(t *testing.T) {
 		domain.CreateBatch{Ref: "b2", SKU: "LAMP", Qty: 100},
 		domain.Allocate{OrderID: "o2", SKU: "LAMP", Qty: 95}) // b1 has 90 left
 	a.wantAllocations(t, "o1 in b1", "o2 in b2")
+	if want := (domain.Allocated{OrderID: "o2", SKU: "LAMP", Qty: 95, BatchRef: "b2"}); len(a.published) != 2 || a.published[1] != want {
+		t.Fatalf("published = %+v, want the last to be %+v", a.published, want)
+	}
 }
 
 func TestInvalidReferencesAreErrors(t *testing.T) {

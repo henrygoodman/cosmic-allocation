@@ -13,6 +13,10 @@ import (
 // newHandler is the whole HTTP app on an empty in-memory store.
 func newHandler() http.Handler {
 	store := memory.NewStore()
-	bus := bootstrap.MessageBus(&service.Handlers{UnitsOfWork: store, Notifications: logging.Notifications{}})
+	bus := bootstrap.MessageBus(&service.Handlers{
+		UnitsOfWork:   store,
+		Notifications: logging.Notifications{},
+		Publisher:     logging.Publisher{},
+	})
 	return httpapi.NewHandler(bus, store)
 }

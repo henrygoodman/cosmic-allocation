@@ -13,6 +13,7 @@ import (
 type Handlers struct {
 	UnitsOfWork   UnitOfWorkFactory
 	Notifications Notifications
+	Publisher     Publisher
 }
 
 func (h *Handlers) CreateBatch(ctx context.Context, cmd domain.CreateBatch) ([]domain.Event, error) {
@@ -81,4 +82,8 @@ func (h *Handlers) Reallocate(ctx context.Context, event domain.Deallocated) ([]
 
 func (h *Handlers) SendOutOfStockNotification(ctx context.Context, event domain.OutOfStock) ([]domain.Event, error) {
 	return nil, h.Notifications.Send(ctx, "stock@example.com", "Out of stock for "+event.SKU)
+}
+
+func (h *Handlers) PublishAllocated(ctx context.Context, event domain.Allocated) ([]domain.Event, error) {
+	return nil, h.Publisher.PublishAllocated(ctx, event)
 }

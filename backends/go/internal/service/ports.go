@@ -37,6 +37,11 @@ type Notifications interface {
 	Send(ctx context.Context, destination, message string) error
 }
 
+// Publisher is a port: tells other systems about events they may care about.
+type Publisher interface {
+	PublishAllocated(ctx context.Context, event domain.Allocated) error
+}
+
 // ConflictError means another unit of work changed the same product first; the caller may retry.
 type ConflictError struct{ SKU string }
 
