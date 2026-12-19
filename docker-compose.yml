@@ -1,4 +1,5 @@
 # Postgres, the three backends, and a frontend (http://localhost:8080) that can point at any of them.
+# The Go backend also uses Redis (events in and out) and Mailpit (catches email, http://localhost:8025).
 #   docker compose up --build
 services:
   db:
@@ -14,6 +15,14 @@ services:
       test: ["CMD-SHELL", "pg_isready -U allocation"]
       interval: 2s
       retries: 15
+
+  redis:
+    image: redis:7-alpine
+    ports: ["6380:6379"] # 6380 on the host, to stay clear of a local Redis
+
+  mailpit:
+    image: axllent/mailpit:latest
+    ports: ["8025:8025"]
 
   api-rust:
     build: { context: ., dockerfile: backends/rust/Dockerfile } # repo root, to see api/openapi.yaml
@@ -37,10 +46,22 @@ services:
 
   api-go:
     build: { context: ., dockerfile: backends/go/Dockerfile } # repo root, for the shared api/ module
-    environment: *pg
+    environment: &go
+      <<: *pg
+      REDIS_ADDR: redis:6379
+      SMTP_ADDR: mailpit:1025
     ports: ["8083:8080"]
-    depends_on:
+    depends_on: &go-deps
       db: { condition: service_healthy }
+      redis: { condition: service_started }
+      mailpit: { condition: service_started }
+
+  eventconsumer-go: # same image, second entrypoint: commands arriving over Redis
+    build: { context: ., dockerfile: backends/go/Dockerfile }
+    entrypoint: ["/eventconsumer"]
+    environment: *go
+    depends_on: *go-deps
+    restart: on-failure # in case Redis is not accepting connections yet
 
   frontend:
     image: nginx:1.28-alpine

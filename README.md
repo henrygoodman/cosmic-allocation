@@ -26,7 +26,7 @@ backends/rust/          axum + sqlx (driver only, hand-written SQL)
 backends/java/          Spring Boot 4 (web only) + plain JDBC, Java 21
 backends/go/            net/http + pgx (driver only, hand-written SQL)
 frontend/               one static HTML page behind nginx; switches between the backends
-docker-compose.yml      Postgres + all three backends + frontend
+docker-compose.yml      Postgres + all three backends + frontend, plus Redis and Mailpit for the Go backend
 ```
 
 Each backend has the same four layers, and dependencies only point inwards:
@@ -50,7 +50,7 @@ composition root (main.rs / AppConfig.java / main.go) picks the adapters
 ## Run it
 
 ```bash
-docker compose up --build              # UI :8080, Postgres :5432, Rust :8081, Java :8082, Go :8083
+docker compose up --build              # UI :8080, Postgres :5432, Rust :8081, Java :8082, Go :8083, mail :8025
 
 curl -X POST localhost:8081/batches  -H 'content-type: application/json' \
      -d '{"ref":"b1","sku":"SMALL-TABLE","qty":20,"eta":null}'
@@ -83,14 +83,20 @@ the in-memory adapter, and the HTTP layer end to end.
 
 ## Roadmap (following the book)
 
+The Go backend is finished and is the reference for the others; [its README](backends/go/README.md)
+maps each chapter to the code. All three still share one HTTP contract and one schema.
+
 - [x] Ch. 1–2: domain model, repository
 - [x] Ch. 4–6: service layer, unit of work
 - [x] Ch. 7: aggregates and optimistic concurrency (version number)
-- [ ] Retry on concurrency conflicts
-- [ ] Ch. 8–9: domain events and a message bus
-- [ ] Ch. 10–11: commands, and events published externally (e.g. Redis or Kafka)
 - [x] Ch. 12: CQRS views (plain SQL reads: `GET /products`, `/batches`, `/allocations`)
-- [ ] Ch. 13: a bootstrap script / DI container comparison
-- [ ] Integration tests against real Postgres (Testcontainers on both sides)
 - [x] Frontend that can switch between the backends
 - [ ] Maybe: a Kotlin backend for comparison with Java
+
+| Still to port | Go | Rust | Java |
+|---|---|---|---|
+| Ch. 8–9: domain events, message bus, changing a batch's quantity | ✅ | | |
+| Ch. 10: commands; failed event handlers are retried | ✅ | | |
+| Ch. 11: events in and out over Redis | ✅ | | |
+| Ch. 13: dependency injection and bootstrap, email notifications | ✅ | | |
+| Integration tests against real Postgres | ✅ | | |
